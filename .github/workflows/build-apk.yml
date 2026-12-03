@@ -33,11 +33,21 @@ jobs:
       - name: Extract project
         run: unzip -q DigitalSpace_Android_Project.zip -d extracted
 
+      - name: Fix Kotlin multiline string
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("extracted/DigitalSpaceApp/app/src/main/java/com/digitalspace/app/MainActivity.kt")
+          source = p.read_text(encoding="utf-8")
+          source = source.replace('Text("Всё на своих\nместах."', 'Text("Всё на своих\\nместах."')
+          p.write_text(source, encoding="utf-8")
+          PY
+
       - name: Build APK
         run: gradle -p extracted/DigitalSpaceApp :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: DigitalSpace-APK
+          name: Sponji-APK
           path: extracted/DigitalSpaceApp/app/build/outputs/apk/debug/app-debug.apk
