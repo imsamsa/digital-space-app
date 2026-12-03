@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.Locale
@@ -111,7 +112,8 @@ private suspend fun scanPics(ctx:android.content.Context):List<Pic>{
         }
     }
     val candidateSizes=raw.groupingBy{it.size}.eachCount().filterValues{it>1}.keys
-    val hashed=raw.filter{it.size in candidateSizes}.map{p->
+    val hashed= mutableMapOf<Uri,Pic>()
+    for(p in raw.filter{it.size in candidateSizes}){
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val hash=try{
             val md=MessageDigest.getInstance("SHA-256")
@@ -126,8 +128,8 @@ private suspend fun scanPics(ctx:android.content.Context):List<Pic>{
             }
             md.digest().joinToString(""){"%02x".format(it)}
         }catch(_:Exception){""}
-        p.copy(hash=hash)
-    }.associateBy{it.uri}
+        hashed[p.uri]=p.copy(hash=hash)
+    }
     return raw.map{hashed[it.uri] ?: it}
 }
 private fun storage():Triple<String,String,Float>{return try{val s=StatFs(Environment.getDataDirectory().path);val t=s.totalBytes;val f=s.availableBytes;Triple(format(f),format(t),(1f-f.toFloat()/t).coerceIn(0f,1f))}catch(_:Exception){Triple("—","—",0f)}}
