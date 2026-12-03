@@ -96,6 +96,39 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  }
 }
 @Composable fun Settings(mod:Modifier){Column(mod.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Настройки",fontSize=24.sp,fontWeight=FontWeight.Bold);Card(colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(16.dp)){Text("Безопасность",fontWeight=FontWeight.Bold);Text("Спонжи только находит файлы. Удаление выполняется после твоего выбора и подтверждения Android.",color=muted)}};Card(colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(16.dp)){Text("Спонжи · версия 1.1",fontWeight=FontWeight.Bold);Text("Мягкая уборка телефона без скрытого удаления.",color=muted)}}}}
-private fun scanPics(ctx:android.content.Context):List<Pic>{val out= mutableListOf<Pic>();val base=MediaStore.Images.Media.EXTERNAL_CONTENT_URI;val cols=arrayOf(MediaStore.Images.Media._ID,MediaStore.Images.Media.DISPLAY_NAME,MediaStore.Images.Media.SIZE);ctx.contentResolver.query(base,cols,null,null,null)?.use{c->val id=c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);val name=c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME);val size=c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE);while(c.moveToNext()){val u=ContentUris.withAppendedId(base,c.getLong(id));val hash=try{val md=MessageDigest.getInstance("SHA-256");ctx.contentResolver.openInputStream(u)?.use{input->val b=ByteArray(65536);while(true){val n=input.read(b);if(n<0)break;md.update(b,0,n)}};md.digest().joinToString(""){"%02x".format(it)}}catch(_:Exception){""};out.add(Pic(u,c.getString(name)?:"Фото",c.getLong(size),hash))}};return out}
+private suspend fun scanPics(ctx:android.content.Context):List<Pic>{
+    val base=MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val cols=arrayOf(MediaStore.Images.Media._ID,MediaStore.Images.Media.DISPLAY_NAME,MediaStore.Images.Media.SIZE)
+    val raw= mutableListOf<Pic>()
+    ctx.contentResolver.query(base,cols,null,null,MediaStore.Images.Media.DATE_ADDED+" DESC")?.use{c->
+        val id=c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+        val name=c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+        val size=c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+        while(c.moveToNext()){
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val bytes=c.getLong(size)
+            if(bytes>0L) raw.add(Pic(ContentUris.withAppendedId(base,c.getLong(id)),c.getString(name)?:"Фото",bytes,""))
+        }
+    }
+    val candidateSizes=raw.groupingBy{it.size}.eachCount().filterValues{it>1}.keys
+    val hashed=raw.filter{it.size in candidateSizes}.map{p->
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val hash=try{
+            val md=MessageDigest.getInstance("SHA-256")
+            ctx.contentResolver.openInputStream(p.uri)?.use{input->
+                val b=ByteArray(65536)
+                while(true){
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    val n=input.read(b)
+                    if(n<0) break
+                    md.update(b,0,n)
+                }
+            }
+            md.digest().joinToString(""){"%02x".format(it)}
+        }catch(_:Exception){""}
+        p.copy(hash=hash)
+    }.associateBy{it.uri}
+    return raw.map{hashed[it.uri] ?: it}
+}
 private fun storage():Triple<String,String,Float>{return try{val s=StatFs(Environment.getDataDirectory().path);val t=s.totalBytes;val f=s.availableBytes;Triple(format(f),format(t),(1f-f.toFloat()/t).coerceIn(0f,1f))}catch(_:Exception){Triple("—","—",0f)}}
 private fun format(n:Long):String{if(n<1024)return n.toString()+" Б";var x=n.toDouble();val u=listOf("КБ","МБ","ГБ","ТБ");var i=-1;do{x/=1024;i++}while(x>=1024&&i<u.lastIndex);return String.format(Locale.getDefault(),"%.1f %s",x,u[i])}
